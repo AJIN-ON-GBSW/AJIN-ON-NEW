@@ -681,7 +681,7 @@ function card(it) {
 function renderResults() {
   const f = document.createDocumentFragment(); S.items.forEach((it) => f.append(card(it))); $("cards").replaceChildren(f);
   $("res-count").textContent = `${S.items.length}건`;
-  $("mode-tag").textContent = S.mode === "ai" ? "로컬 AI 초안" : "기본 모드 · 항목매칭/등급추천";
+  $("mode-tag").textContent = S.mode === "ai" ? "AI 초안" : "기본 모드 · 항목매칭/등급추천";
   $("summary").textContent = S.summary || "";
   $("unm").hidden = !S.unmatched.length; $("unm-list").replaceChildren(...S.unmatched.map((u) => el("li", { text: u })));
   const used = new Set(S.items.map((i) => i.code)); const multi = ET[S.etype].multi;
@@ -1140,7 +1140,7 @@ function ledgerRows(rows) {
 function setMode(enabled) {
   S.sample = enabled;
   $("ai-pill").classList.toggle("on", enabled);
-  $("ai-pill").querySelector("span").textContent = enabled ? "로컬 AI" : "기본 모드";
+  $("ai-pill").querySelector("span").textContent = enabled ? "AI" : "기본 모드";
   $("btn-analyze").textContent = enabled ? "AI 평가 생성 →" : "평가 초안 생성 →";
   $("stepper").querySelector('[data-s="2"] .t').textContent = enabled ? "AI 평가 생성" : "평가 초안 생성";
   $("btn-refine").disabled = !enabled;
@@ -1161,7 +1161,7 @@ async function boot() {
     await cfg("sq"); await cfg(S.etype); restoreDraft(); $("manage-year").value=$("f-date").value.slice(0,4);
     setMode(model.available);
     $("ai-pill").disabled = !model.available;
-    $("ai-pill").title = model.available ? model.model + " · 클릭하여 기본 모드와 전환" : "로컬 AI 모델이 연결되면 AI 초안을 생성할 수 있습니다.";
+    $("ai-pill").title = model.available ? model.model + " · 클릭하여 기본 모드와 전환" : "AI 모델이 연결되면 AI 초안을 생성할 수 있습니다.";
     $("ai-pill").onclick = () => setMode(!S.sample);
     $("store-banner").hidden = false;
     $("store-banner").textContent = "AJIN ON 평가이력을 참고합니다. 판정만 있는 기록은 공장·점검일·관리번호로 표시합니다.";

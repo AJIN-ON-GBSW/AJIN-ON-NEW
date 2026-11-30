@@ -45,7 +45,18 @@ python3 scripts/dev.py stop
 
 홈의 **전체보기 → 평가 작성 도우미**에서 공장·평가일·차수와 관찰을 입력합니다. 내부 평가 기준은 평가일의 연도를 따라 선택합니다. 기본 기준은 28개 항목입니다. 관련 기록의 날짜·공장·관리번호와 원문을 확인하고 판정, 기재 문장, 개선대책을 검토한 후 엑셀로 내려받습니다. **과거 이력에 저장**을 선택한 내부 평가 결과는 평가이력과 결과보고에도 반영됩니다.
 
-두 화면은 서버 PC의 로컬 Ollama를 사용합니다. 기본 모델은 `qwen3:4b`이며 다른 설치 모델은 API를 시작할 때 `AJIN_AI_MODEL`로 지정합니다. 모델이 꺼져 있으면 이력 검색·초안 편집·엑셀 추출과 대시보드 집계를 기본 모드로 사용할 수 있습니다.
+두 화면의 AI 기능은 외부 AI API를 사용합니다. AI가 연결되지 않으면 이력 검색·초안 편집·엑셀 추출과 대시보드 집계를 기본 모드로 사용할 수 있습니다.
+
+### 외부 AI API 연결
+
+프로젝트 루트의 `.env`에 API 키와 모델을 설정합니다. 파일이 없다면 `.env.example`을 복사해 만듭니다. `scripts/dev.py`는 시작할 때 이 값을 백엔드에 전달합니다. 같은 이름의 셸 환경변수가 있으면 그 값이 우선합니다. 기본 주소는 OpenAI의 `https://api.openai.com/v1`입니다. 다른 호환 공급자는 `AJIN_AI_API_BASE_URL`로 지정합니다. 공급자는 HTTPS, Bearer 인증, `GET /models`, `POST /chat/completions`를 지원해야 하며, 선택한 모델은 JSON Schema 형식의 응답을 지원해야 합니다.
+
+```dotenv
+AJIN_AI_API_MODEL=gpt-4.1-mini
+AJIN_AI_API_KEY=발급받은_API_키
+```
+
+이미 실행 중이면 `python3 scripts/dev.py stop` 후 다시 시작합니다. API 키는 백엔드 환경변수로 관리합니다. 외부 AI 모드에서 초안이나 검토 질문을 생성하면 해당 요청에 포함된 관찰·이력·집계 데이터가 설정한 제공자에게 전송됩니다. [OpenAI Chat Completions API 문서](https://developers.openai.com/api/reference/resources/chat)
 
 ## 기술 구성
 

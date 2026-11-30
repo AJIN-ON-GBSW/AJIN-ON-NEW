@@ -21,7 +21,7 @@ def java25(candidates):
         if version.returncode==0 and match and int(match[1])>=25:return str(candidate)
     return None
 def api_environment(compose_config):
-    """Give Spring the same resolved DB settings that Compose reads from .env."""
+    """Load database settings and forward resolved AI settings to Spring."""
     database=compose_config['services']['postgres']
     settings=database['environment']
     port=next(str(item['published']) for item in database['ports'] if int(item['target'])==5432)
@@ -29,6 +29,11 @@ def api_environment(compose_config):
     env.setdefault('DATABASE_URL','jdbc:postgresql://127.0.0.1:'+port+'/'+settings['POSTGRES_DB'])
     env.setdefault('DATABASE_USERNAME',settings['POSTGRES_USER'])
     env.setdefault('DATABASE_PASSWORD',settings['POSTGRES_PASSWORD'])
+    ai_keys={'AJIN_AI_API_KEY','AJIN_AI_API_MODEL','AJIN_AI_API_BASE_URL'}
+    resolved=subprocess.check_output(COMPOSE+['config','--environment'],cwd=ROOT,text=True)
+    for line in resolved.splitlines():
+        key, separator, value=line.partition('=')
+        if separator and key in ai_keys:env[key]=value
     return env
 def main():
     action=sys.argv[1] if len(sys.argv)>1 else 'start'

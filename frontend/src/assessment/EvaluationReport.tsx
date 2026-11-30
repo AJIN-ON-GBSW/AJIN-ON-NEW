@@ -116,7 +116,7 @@ function ReportBody({rows,library,model,admin,plans}:{plans:Record<string,RoundP
       })}</tbody></table></div>:<Bars values={data.byArea}/>}</section>
       <section className="report-panel"><div className="panel-heading"><h2>종합 의견</h2><button disabled={!model||working} onClick={analyze}>{working?'AI 분석 중…':'AI 분석'}</button></div>
         {analysis.length?<ol className="report-insights">{analysis.map(a=><li key={a.fact}><b>{a.fact}</b><span>{a.question}</span></li>)}</ol>:<ul className="report-insights">{(scoreMode?facts.slice(3).concat(facts.slice(0,1)):facts.slice(0,3)).map(f=><li key={f}>{f}</li>)}</ul>}
-        <p className="report-note">{analysis.length?'AI 검토 질문 · '+model:model?'집계 요약 · '+model+'로 추가 분석 가능':'집계 요약 · 로컬 AI 미연결'}</p>
+        <p className="report-note">{analysis.length?'AI 검토 질문 · '+model:model?'집계 요약 · '+model+'로 추가 분석 가능':'집계 요약 · AI 미연결'}</p>
         {analysisError&&<p role="alert">{analysisError}</p>}
       </section></div>
       {published&&scoreMode&&<p className="report-note">2026년 1차 불시평가와 2025년 2차 불시평가를 비교합니다. PL 경력·현장 이행률과 영역 점수는 보고서에 기재된 집계값입니다.</p>}
