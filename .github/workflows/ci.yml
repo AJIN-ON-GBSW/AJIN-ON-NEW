@@ -34,6 +34,14 @@ jobs:
         run: npm run check
       - name: Build
         run: npm run build
+      - name: Keep tested web assets
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-dist-${{ github.sha }}
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   backend:
     name: Spring Boot / Java 25 / PostgreSQL 18
@@ -57,6 +65,14 @@ jobs:
         run: docker info
       - name: Test and build API
         run: ./gradlew test bootJar --no-daemon
+      - name: Keep tested API JAR
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: api-jar-${{ github.sha }}
+          path: backend/build/libs/ajin-on-api-0.1.0.jar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   containers:
     name: Production containers / HTTP smoke
@@ -78,10 +94,18 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Build production images
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: web-dist-${{ github.sha }}
+          path: frontend/.artifacts/dist
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: api-jar-${{ github.sha }}
+          path: backend/.artifacts
+      - name: Package tested outputs as production images
         run: |
-          docker build -f frontend/Dockerfile -t "$WEB_IMAGE" .
-          docker build -t "$BACKEND_IMAGE" backend
+          docker build --target prebuilt -f frontend/Dockerfile -t "$WEB_IMAGE" .
+          docker build --target prebuilt -t "$BACKEND_IMAGE" backend
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .nvmrc
@@ -108,7 +132,7 @@ jobs:
           sudo install -d -m 750 -o "$APP_UID" -g "$APP_GID" "$EXISTING_STORAGE_ROOT"
           docker network create "$DATABASE_NETWORK"
           docker network connect --alias postgres "$DATABASE_NETWORK" ajin-on-ci-postgres-1
-          WEB_PORT=18089 docker compose -p ajin-on-ci-existing -f deploy/compose.ec2.yaml up -d --wait --wait-timeout 240
+          WEB_PORT=18089 ALLOWED_ORIGINS=http://127.0.0.1:18089 docker compose -p ajin-on-ci-existing -f deploy/compose.ec2.yaml up -d --wait --wait-timeout 240
           AJIN_API_BASE_URL=http://127.0.0.1:18089 node backend/scripts/smoke.mjs
       - name: Container diagnostics
         if: failure()

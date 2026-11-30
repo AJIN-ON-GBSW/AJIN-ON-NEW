@@ -1,6 +1,6 @@
 # GHCR + Docker Compose CD
 
-`main` push의 **CI 전체 성공** 후 CD가 실행됩니다. PR, 다른 브랜치, 수동 CI 실행은 배포하지 않습니다. CI를 다시 실행하면 해당 push의 CD도 재시도할 수 있습니다. CD는 CI의 `head_sha`를 checkout하고 웹/API 이미지를 GHCR에 발행한 뒤 digest로 서버에 배포합니다. 배포 시점에 `main`이 더 진행됐으면 이전 커밋은 건너뜁니다.
+`main` push의 **CI 전체 성공** 후 CD가 실행됩니다. PR, 다른 브랜치, 수동 CI 실행은 배포하지 않습니다. CI를 다시 실행하면 해당 push의 CD도 재시도할 수 있습니다. CD는 CI의 `head_sha`를 checkout하고 해당 CI 실행에서 검증한 웹 빌드 결과와 JAR를 내려받아 웹/API 이미지를 GHCR에 발행한 뒤 digest로 서버에 배포합니다. 이미지를 만들 때 애플리케이션을 다시 컴파일하거나 Maven/npm 의존성을 다시 받지 않습니다. CI 결과물은 7일 보관하며 만료 후에는 CI 전체를 다시 실행합니다. 배포 시점에 `main`이 더 진행됐으면 이전 커밋은 건너뜁니다.
 
 이미지 이름은 저장소 이름을 소문자로 변환한 `ghcr.io/ajin-on-gbsw/ajin-on-new-web:<commit-sha>`, `ghcr.io/ajin-on-gbsw/ajin-on-new-backend:<commit-sha>`입니다. 현재 빌드 대상은 Linux amd64 서버입니다.
 

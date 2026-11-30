@@ -1,5 +1,7 @@
 node_modules/
 frontend/dist/
+frontend/.artifacts/
+backend/.artifacts/
 backend/build/
 backend/.gradle/
 .local/
