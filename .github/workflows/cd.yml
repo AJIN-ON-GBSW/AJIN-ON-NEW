@@ -1,0 +1,120 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      web: ${{ steps.images.outputs.web }}
+      backend: ${{ steps.images.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish tested revision
+        id: images
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for component in web backend; do
+            image="$repository-$component"
+            if [[ "$component" == web ]]; then
+              docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$REVISION" -f frontend/Dockerfile -t "$image:$REVISION" .
+            else
+              docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$REVISION" -t "$image:$REVISION" backend
+            fi
+            docker push "$image:$REVISION"
+            digest=$(docker buildx imagetools inspect "$image:$REVISION" --format '{{.Manifest.Digest}}')
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "$component=$image@$digest" >> "$GITHUB_OUTPUT"
+          done
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Deploy exact images over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          WEB_IMAGE: ${{ needs.publish.outputs.web }}
+          BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # An older CI completion must never overwrite a newer main deployment.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$current" != "$REVISION" ]]; then
+            echo "Skipping superseded revision $REVISION" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          test -n "$DEPLOY_SSH_KEY" && test -n "$DEPLOY_KNOWN_HOSTS"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$DEPLOY_PORT" =~ ^[0-9]+$ ]]
+          key_dir=$(mktemp -d)
+          # Expand the temporary directory when the trap runs.
+          # shellcheck disable=SC2016
+          trap 'rm -f "$key_dir/key" "$key_dir/known_hosts"; rmdir "$key_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$key_dir/known_hosts"
+          chmod 600 "$key_dir/key" "$key_dir/known_hosts"
+          ssh_options=(-i "$key_dir/key" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$key_dir/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+          release="$REVISION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf 'WEB_IMAGE=%s\nBACKEND_IMAGE=%s\n' "$WEB_IMAGE" "$BACKEND_IMAGE" > deploy/images.env
+          # Release consists only of GitHub SHA and numeric run identifiers.
+          # shellcheck disable=SC2029
+          tar -C deploy -czf - compose.yaml compose.ec2.yaml deploy.sh activate-existing.sh images.env |
+            ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "umask 077; mkdir -p /opt/ajin-on/cd/releases/$release && tar -xzf - -C /opt/ajin-on/cd/releases/$release"
+          printf -v remote_command 'bash /opt/ajin-on/cd/releases/%s/deploy.sh %q' "$release" "$GITHUB_ACTOR"
+          # The remote command contains only the formatted release and GitHub actor.
+          # shellcheck disable=SC2029
+          printf '%s' "$GHCR_TOKEN" | ssh "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "$remote_command"
+          printf 'Deployed %s\n\nWeb: %s\n\nAPI: %s\n' "$REVISION" "$WEB_IMAGE" "$BACKEND_IMAGE" >> "$GITHUB_STEP_SUMMARY"

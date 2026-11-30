@@ -57,3 +57,72 @@ jobs:
         run: docker info
       - name: Test and build API
         run: ./gradlew test bootJar --no-daemon
+
+  containers:
+    name: Production containers / HTTP smoke
+    needs: [frontend, backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WEB_IMAGE: ajin-on-web:ci
+      BACKEND_IMAGE: ajin-on-backend:ci
+      POSTGRES_PASSWORD: ci-isolated-database
+      ALLOWED_ORIGINS: http://127.0.0.1:18088
+      WEB_PORT: '18088'
+      DATABASE_NETWORK: ajin-on-ci-existing-database
+      DATABASE_USERNAME: ajin_on
+      APP_UID: '10001'
+      APP_GID: '10001'
+      EXISTING_STORAGE_ROOT: /tmp/ajin-on-ci-existing-storage
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build production images
+        run: |
+          docker build -f frontend/Dockerfile -t "$WEB_IMAGE" .
+          docker build -t "$BACKEND_IMAGE" backend
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Start isolated deployment
+        run: docker compose -p ajin-on-ci -f deploy/compose.yaml up -d --wait --wait-timeout 240
+      - name: Verify web routes and API proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent http://127.0.0.1:18088/healthz | jq -e '.status == "UP"'
+          curl --fail --silent http://127.0.0.1:18088/api/pages | jq -e 'length == 8'
+          for route in / /qstar /performance /field-audit /internal /eval-history /sq /iatf /assistant/; do
+            curl --fail --silent "http://127.0.0.1:18088$route" | grep -i '<!doctype html>' > /dev/null
+          done
+          test "$(curl --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:18088/assets/missing.js)" = 404
+      - name: Verify persisted state and real file operations through Nginx
+        env:
+          AJIN_API_BASE_URL: http://127.0.0.1:18088
+        run: node backend/scripts/smoke.mjs
+      - name: Verify EC2 mode with an existing database and upload directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo install -d -m 750 -o "$APP_UID" -g "$APP_GID" "$EXISTING_STORAGE_ROOT"
+          docker network create "$DATABASE_NETWORK"
+          docker network connect --alias postgres "$DATABASE_NETWORK" ajin-on-ci-postgres-1
+          WEB_PORT=18089 docker compose -p ajin-on-ci-existing -f deploy/compose.ec2.yaml up -d --wait --wait-timeout 240
+          AJIN_API_BASE_URL=http://127.0.0.1:18089 node backend/scripts/smoke.mjs
+      - name: Container diagnostics
+        if: failure()
+        run: |
+          docker compose -p ajin-on-ci -f deploy/compose.yaml logs --tail 100
+          WEB_PORT=18089 docker compose -p ajin-on-ci-existing -f deploy/compose.ec2.yaml logs --tail 100
+      - name: Remove EC2 validation containers and network
+        if: always()
+        run: |
+          WEB_PORT=18089 docker compose -p ajin-on-ci-existing -f deploy/compose.ec2.yaml down
+          if docker network inspect "$DATABASE_NETWORK" > /dev/null 2>&1; then
+            docker network disconnect "$DATABASE_NETWORK" ajin-on-ci-postgres-1 || true
+            docker network rm "$DATABASE_NETWORK"
+          fi
+      - name: Remove isolated CI containers and volumes
+        if: always()
+        run: docker compose -p ajin-on-ci -f deploy/compose.yaml down --volumes

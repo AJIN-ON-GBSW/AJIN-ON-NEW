@@ -87,3 +87,7 @@ node scripts/smoke.mjs
 백엔드 통합 테스트는 Docker의 별도 PostgreSQL 컨테이너를 사용합니다. 스모크 테스트는 실행 중인 API를 읽고 자신의 임시 파일만 생성·정리합니다. 상세 API와 환경 변수는 [backend/README.md](backend/README.md)에 있습니다.
 
 GitHub Actions도 같은 프런트엔드 검사와 Java 25·PostgreSQL 통합 테스트를 실행하도록 구성했습니다. 로컬 검증 결과는 [docs/verification.md](docs/verification.md)에 정리했습니다.
+
+## CD 배포
+
+`main`의 CI가 성공하면 웹/API 이미지를 GHCR에 발행하고 SSH로 Docker Compose 서버에 배포합니다. 운영 이미지의 HTTP 검사, digest 고정, DB·업로드 영속 볼륨과 배포 상태 확인을 포함합니다. 서버와 GitHub `production` Environment의 최초 설정은 [배포 가이드](deploy/README.md)를 따릅니다.
